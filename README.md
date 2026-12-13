@@ -14,7 +14,7 @@ A Hebrew, right-to-left web app for the 75 Hard challenge. Installs on an iPhone
 - You choose the start date. Press **"סיים את היום"** when you go to sleep; if you forget, the day closes automatically at 05:00 (configurable).
 - A missed item never resets silently: you get a warning, can fix a mis-tap, and only a confirmation restarts from Day 1. Best streak and every failed attempt are kept.
 - Workout timers, meal guide (logs meals to the checklist), 7-day training calendar, 45-minute routines, exercise library, rules page.
-- Progress: photo grid, side-by-side compare, slideshow, weekly weight/waist charts, reading log, milestone screens (days 7/25/50/75).
+- Progress: photo grid, side-by-side compare, a progress video that plays once and can be saved to the phone, weekly weight/waist charts, reading log, milestone screens (days 7/25/50/75).
 - Backup/restore (full with photos, or data only) and an in-app reminders list for iOS Reminders.
 
 ## Publish on GitHub Pages (free; needs a **public** repo on a free account)

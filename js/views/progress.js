@@ -121,6 +121,59 @@
     });
   }
 
+  // ---------- the progress video ----------
+  const PER_PHOTO_MS = 450, HOLD_LAST_MS = 1500, VID_W = 720, VID_H = 960, VID_FPS = 30;
+  function videoMime() {
+    if (!root.MediaRecorder || !root.HTMLCanvasElement || !HTMLCanvasElement.prototype.captureStream) return '';
+    return ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+      .find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } }) || '';
+  }
+  const loadImg = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
+  // Records the photos into a real video file, in real time (the canvas is drawn on a timer while MediaRecorder watches it).
+  async function renderVideo(items, onProgress, cancelled) {
+    const mime = videoMime();
+    if (!mime) throw new Error('no MediaRecorder');
+    const imgs = await Promise.all(items.map((x) => loadImg(x.url)));
+    const cv = document.createElement('canvas'); cv.width = VID_W; cv.height = VID_H;
+    const ctx = cv.getContext('2d');
+    const draw = (k) => {
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, VID_W, VID_H);
+      const im = imgs[k], sc = Math.min(VID_W / im.width, VID_H / im.height);
+      ctx.drawImage(im, (VID_W - im.width * sc) / 2, (VID_H - im.height * sc) / 2, im.width * sc, im.height * sc);
+      ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(0, VID_H - 90, VID_W, 90);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 38px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.direction = 'rtl';
+      ctx.fillText(items[k].label, VID_W / 2, VID_H - 36);
+    };
+    draw(0);
+    const rec = new MediaRecorder(cv.captureStream(VID_FPS), { mimeType: mime, videoBitsPerSecond: 4000000 });
+    const chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    const total = items.length * PER_PHOTO_MS + HOLD_LAST_MS;
+    return new Promise((resolve, reject) => {
+      rec.onerror = () => reject(new Error('record failed'));
+      rec.onstop = () => { if (cancelled()) return reject(new Error('cancelled')); resolve({ blob: new Blob(chunks, { type: mime.split(';')[0] }), mime: mime.split(';')[0] }); };
+      rec.start(250);
+      const t0 = performance.now();
+      const tick = setInterval(() => {
+        const t = performance.now() - t0;
+        if (cancelled() || t >= total) { clearInterval(tick); if (rec.state !== 'inactive') rec.stop(); return; }
+        draw(Math.min(items.length - 1, Math.floor(t / PER_PHOTO_MS)));
+        onProgress(Math.min(1, t / total));
+      }, 1000 / VID_FPS);
+    });
+  }
+  // Save it: the iOS share sheet ("Save Video" puts it in Photos) when files can be shared, else a normal download.
+  async function saveVideo(blob, mime) {
+    const ext = mime.includes('mp4') ? 'mp4' : 'webm', name = `75hard-progress.${ext}`;
+    const file = new File([blob], name, { type: mime });
+    if (root.navigator.canShare && root.navigator.canShare({ files: [file] })) {
+      try { await root.navigator.share({ files: [file] }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    return 'download';
+  }
+
   function after(app) { drawPhotos(app); }
 
   function openMilestone(app, m) {
@@ -138,21 +191,59 @@
       const k = el.dataset.key, u = await Photos.url(k);
       if (u) app.modal(`<h2>${app.esc(labelFor(app, k))}</h2><img class="full" src="${u}" alt=""><div class="btns"><button class="btn" data-act="closeModal">סגירה</button></div>`);
     });
+    // ---- the progress "video": plays ONCE, stops on the last photo, then can be saved to the phone as a real video file ----
+    let ss = null;                                                  // the open slideshow: { items, blob, mime, busy }
+    const alive = () => app.modalKind === 'slideshow' && ss;
+    const ssButtons = (html) => { const b = document.getElementById('ssBtns'); if (b) b.innerHTML = html; };
+    const ssDone = () => ssButtons(`<button class="btn" data-act="ssReplay">נגן שוב</button>
+      ${ss.blob ? '<button class="btn primary" data-act="ssSave">שמור בטלפון</button>'
+        : (videoMime() ? '<button class="btn primary" data-act="ssMake">הכן סרטון להורדה</button>' : '')}
+      <button class="btn" data-act="closeModal">סגירה</button>`);
+    function playOnce(app) {
+      const { items } = ss;
+      ssButtons('<button class="btn" data-act="closeModal">סגירה</button>');
+      let i = 0;
+      const step = () => {
+        if (!alive()) { clearInterval(timer); return; }
+        document.getElementById('ssImg').src = items[i].url;
+        document.getElementById('ssLabel').textContent = items[i].label;
+        if (i >= items.length - 1) { clearInterval(timer); ssDone(); return; }      // the last photo stays on screen
+        i++;
+      };
+      const timer = setInterval(step, PER_PHOTO_MS);
+      step();
+    }
     app.act('slideshow', async () => {
       const run = app.state.run;
       const keys = (await Photos.keys()).sort().filter((k) => ui.all || (run && D.diffDays(run.startDate, k) >= 0));
       if (keys.length < 2) return;
-      const urls = (await Promise.all(keys.map((k) => Photos.url(k)))).filter(Boolean);
-      app.modal(`<h2 id="ssLabel"></h2><img class="full" id="ssImg" alt=""><div class="btns"><button class="btn" data-act="closeModal">סגירה</button></div>`, 'slideshow');
-      let i = 0;
-      const step = () => {
-        if (app.modalKind !== 'slideshow') { clearInterval(timer); return; }
-        document.getElementById('ssImg').src = urls[i];
-        document.getElementById('ssLabel').textContent = labelFor(app, keys[i]);
-        i = (i + 1) % urls.length;
-      };
-      const timer = setInterval(step, 450);
-      step();
+      const got = await Promise.all(keys.map(async (k) => ({ url: await Photos.url(k), label: labelFor(app, k) })));
+      const items = got.filter((x) => x.url);
+      if (items.length < 2) return;
+      app.modal(`<h2 id="ssLabel"></h2><img class="full" id="ssImg" alt=""><p class="note-l" id="ssMsg"></p><div class="btns" id="ssBtns"></div>`, 'slideshow');
+      ss = { items, blob: null, mime: '', busy: false };
+      playOnce(app);
+    });
+    app.act('ssReplay', () => { if (alive() && !ss.busy) { document.getElementById('ssMsg').textContent = ''; playOnce(app); } });
+    app.act('ssMake', async () => {
+      if (!alive() || ss.busy) return;
+      ss.busy = true;
+      const msg = document.getElementById('ssMsg');
+      ssButtons('<button class="btn" data-act="closeModal">ביטול</button>');
+      try {
+        const out = await renderVideo(ss.items, (f) => { if (alive() && msg) msg.textContent = `מכינים את הסרטון... ${Math.round(f * 100)}% (השאירו את המסך דלוק)`; }, () => !alive());
+        if (!alive()) return;
+        ss.blob = out.blob; ss.mime = out.mime; msg.textContent = 'הסרטון מוכן. לחצו "שמור בטלפון".';
+      } catch (e) {
+        if (alive()) msg.textContent = 'אי אפשר להכין סרטון בדפדפן הזה.';
+      }
+      if (alive()) { ss.busy = false; ssDone(); }
+    });
+    app.act('ssSave', async () => {
+      if (!alive() || !ss.blob) return;
+      const how = await saveVideo(ss.blob, ss.mime);
+      const msg = document.getElementById('ssMsg');
+      if (msg) msg.textContent = how === 'shared' ? 'נשלח. בחרו "שמור סרטון" כדי לשמור בגלריה.' : how === 'download' ? 'הסרטון ירד לתיקיית ההורדות של הטלפון.' : '';
     });
 
     app.act('saveMeasure', () => {
