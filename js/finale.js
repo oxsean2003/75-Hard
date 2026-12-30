@@ -6,6 +6,7 @@
 
   const D = root.Day, S = root.Stats, T = root.Training;
   const PAGES_PER_DAY = 10;                       // the reading rule: 10 pages of a non-fiction book
+  const WORKOUT_MIN = D.WORKOUT_MIN;               // 45
   const BOTTLE_ML = 1500;                         // "bottles" used for the water comparison
 
   const minOfDay = (ms) => { const d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); };
@@ -24,11 +25,11 @@
 
     let waterMl = 0, waterFull = 0, readDays = 0, photoDays = 0, sessions = 0, outdoor = 0, workoutMin = 0, longest = 0, longestDay = null;
     let manualClose = 0, autoClose = 0, doubleDays = 0;
-    const heat = [], plans = new Map(), early = [], late = [], closes = [];
+    const plans = new Map(), early = [], late = [], closes = [];
 
     keys.forEach((k) => {
       const d = state.days[k];
-      let dayMin = 0, dayDone = 0;
+      let dayDone = 0;
       const dayStarts = [];
       if (d) {
         waterMl += d.waterMl || 0;
@@ -40,7 +41,9 @@
           if (!w || !w.done) return;
           sessions++; dayDone++;
           if (w.outdoor) outdoor++;
-          if (typeof w.min === 'number') { dayMin += w.min; workoutMin += w.min; if (w.min > longest) { longest = w.min; longestDay = k; } }
+          // durations are often not recorded (marked by hand / home plan): every finished workout is at least the 45 minutes the rules demand
+          workoutMin += typeof w.min === 'number' ? Math.max(w.min, WORKOUT_MIN) : WORKOUT_MIN;
+          if (typeof w.min === 'number' && w.min > longest) { longest = w.min; longestDay = k; }
           if (w.plan) plans.set(planName(w.plan), (plans.get(planName(w.plan)) || 0) + 1);
           if (Number.isFinite(w.startedAt)) dayStarts.push(minOfDay(w.startedAt));
         });
@@ -52,7 +55,6 @@
           else if (Number.isFinite(d.closed.at)) { manualClose++; const m = minOfDay(d.closed.at); closes.push(m < cutoffMin ? m + 1440 : m); }   // after midnight = "late", not "early"
         }
       }
-      heat.push(dayMin);
     });
 
     const w = S.workouts(state, lastKey);
@@ -81,7 +83,7 @@
       attempt: run.attempt, previousAttempts: state.history.length, previousBestDays: prevBest,
       sessions, workoutMin, workoutHours: roundTo(workoutMin / 60, 10), workoutDaysEquivalent: roundTo(workoutMin / 60 / 24, 10),
       doubleDays, outdoor, outdoorPct: sessions ? Math.round((outdoor / sessions) * 100) : 0,
-      longest, longestDay, avgMin: w.avgMin, heat, heatMax: Math.max(0, ...heat),
+      longest, longestDay,
       catTop, weekdayTop: dayTop, weeksFull: weeksFull.filter((x) => x.done >= T.TOTAL).length, weeksTotal: weeksFull.length,
       plansTop: top(plans, 3, 2), avgEarlyMin: avg(early), avgLateMin: avg(late),
 

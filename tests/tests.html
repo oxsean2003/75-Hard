@@ -1215,7 +1215,7 @@
     const f = Finale.summary(st);
     eq([f.startDate, f.endDate], ['2026-01-01', '2026-03-16']);
     eq(f.sessions, 150); eq(f.workoutMin, 75 * 95); eq(f.workoutHours, 118.8); eq(f.doubleDays, 75);
-    eq(f.heat.length, 75); eq(f.heatMax, 95); eq(f.longest, 50);
+    eq(f.longest, 50);
     eq(f.outdoor, 38); eq(f.outdoorPct, 25);
     eq(f.waterMl, 37 * 3800 + 38 * 3000); eq(f.waterFull, 37);
     eq(f.readDays, 75); eq(f.pages, 750); eq(f.photoDays, 75);

@@ -35,7 +35,7 @@
   function bigNumbersHtml(f) {
     const meals = f.meals;
     return `<section class="card"><h3 class="st-h">המספרים הגדולים</h3>
-      <div class="streak-bar">${chip(num(f.sessions), 'אימונים')}${chip(num(f.workoutHours), 'שעות אימון')}</div>
+      <div class="streak-bar">${chip(num(f.sessions), 'אימונים')}${chip(num(f.workoutHours), 'שעות אימון (לפחות)')}</div>
       <p class="note-l">${f.workoutDaysEquivalent >= 1 ? `זה ${num(f.workoutDaysEquivalent)} ימים שלמים של 24 שעות, ברצף, רק של אימון. ` : ''}${f.doubleDays === 75 ? 'שני אימונים בכל אחד מ-75 הימים.' : `שני אימונים ב-${f.doubleDays} ימים.`}</p>
       <div class="streak-bar">${chip(num(f.waterLiters), 'ליטר מים')}${chip(num(f.pages), 'עמודים')}${meals.logged ? chip(num(meals.logged), 'ארוחות שנרשמו') : ''}</div>
       <p class="note-l">המים: בערך ${num(f.waterBottles)} בקבוקים של 1.5 ליטר. הקריאה: ${f.readDays} ימים × ${Finale.PAGES_PER_DAY} עמודים.</p></section>`;
@@ -57,20 +57,10 @@
     if (f.plansTop.length) lines.push(`<p><b>האימונים החוזרים:</b> ${f.plansTop.map((p) => `${esc(p.name)} (${p.count})`).join(' · ')}</p>`);
     if (f.avgEarlyMin != null) lines.push(`<p><b>מתי מתאמנים:</b> האימון הראשון ביום בסביבות ${hhmm(f.avgEarlyMin)}, השני בסביבות ${hhmm(f.avgLateMin)}</p>`);
     if (f.weekdayTop != null) lines.push(`<p><b>יום האימון החזק:</b> יום ${WEEKDAYS[f.weekdayTop]}</p>`);
-    if (f.longest) lines.push(`<p><b>האימון הארוך ביותר:</b> ${f.longest} דקות${f.longestDay ? ` (${esc(fmtDate(f.longestDay, false))})` : ''}</p>`);
+    if (f.longest > 45) lines.push(`<p><b>האימון הארוך ביותר:</b> ${f.longest} דקות${f.longestDay ? ` (${esc(fmtDate(f.longestDay, false))})` : ''}</p>`);
     if (f.sessions) lines.push(`<p><b>בחוץ:</b> ${f.outdoorPct}% מהאימונים (${f.outdoor} מתוך ${f.sessions})</p>`);
     if (f.weeksFull > 0) lines.push(`<p><b>שבועות במכסה מלאה:</b> ${f.weeksFull} מתוך ${f.weeksTotal} שבועות מלאים</p>`);
     return lines.length ? `<section class="card"><h3 class="st-h">איך אתם מתאמנים</h3>${lines.join('')}</section>` : '';
-  }
-
-  function heatHtml(f) {
-    if (!f.heatMax) return '';
-    const cells = f.heat.map((m, i) => {
-      const lvl = m ? Math.min(4, Math.max(1, Math.ceil((m / f.heatMax) * 4))) : 0;
-      return `<i class="hl-${lvl}" title="יום ${i + 1}: ${m} דקות"></i>`;
-    }).join('');
-    return `<section class="card"><h3 class="st-h">75 הימים שלכם</h3><div class="fin-heat" dir="ltr">${cells}</div>
-      <p class="note-l">כל ריבוע הוא יום, מיום 1 ועד יום 75. ככל שהצבע חזק יותר, יותר דקות אימון באותו יום (עד ${f.heatMax} דקות).</p></section>`;
   }
 
   function foodHtml(app, f) {
@@ -84,10 +74,10 @@
   }
 
   function habitsHtml(f) {
-    const lines = [`<p><b>מים:</b> הגעתם ל-3.8 ליטר ב-${f.waterFull} ימים מתוך 75</p>`];
+    const lines = [];
     if (f.avgCloseMin != null) lines.push(`<p><b>סוגרים את היום:</b> בדרך כלל בסביבות ${hhmm(f.avgCloseMin)}</p>`);
     if (f.manualClose || f.autoClose) lines.push(`<p><b>סגירת יום:</b> ${f.manualClose} ימים סגרתם בעצמכם${f.autoClose ? `, ${f.autoClose} נסגרו אוטומטית` : ''}</p>`);
-    return `<section class="card"><h3 class="st-h">הרגלים</h3>${lines.join('')}</section>`;
+    return lines.length ? `<section class="card"><h3 class="st-h">הרגלים</h3>${lines.join('')}</section>` : '';
   }
 
   function nextHtml(app) {
@@ -102,7 +92,7 @@
   function render(app) {
     const f = Finale.summary(app.state);
     if (!f) return '<div class="panel center"><h1 class="big-h">75 / 75</h1><p>סיימתם את האתגר.</p></div>';
-    return `<div class="fin">${heroHtml(app, f)}${photosHtml(f)}${bigNumbersHtml(f)}${bodyHtml(f)}${athleteHtml(app, f)}${heatHtml(f)}${foodHtml(app, f)}${habitsHtml(f)}${nextHtml(app)}</div>`;
+    return `<div class="fin">${heroHtml(app, f)}${photosHtml(f)}${bigNumbersHtml(f)}${bodyHtml(f)}${athleteHtml(app, f)}${foodHtml(app, f)}${habitsHtml(f)}${nextHtml(app)}</div>`;
   }
 
   // before / after: the first and the last photo of the run
