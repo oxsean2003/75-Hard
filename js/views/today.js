@@ -54,10 +54,7 @@
     </div>`;
   }
 
-  function completeScreen(app) {
-    return `<div class="panel center"><h1 class="big-h">75 / 75</h1>
-      <p>סיימתם את האתגר. ${app.state.history.length ? `ניסיון מספר ${app.state.history.length + 1}.` : 'בניסיון הראשון.'}</p></div>`;
-  }
+  const completeScreen = (app) => Views.finale.render(app);      // the finale (js/views/finale.js)
 
   // ===== checklist pieces =====
   function taskHtml(app, id, title, sub, key, locked) {
@@ -222,7 +219,8 @@
   }
 
   // ===== after-render: load photo thumbnails =====
-  function after() {
+  function after(app, st) {
+    if (st && st.phase === 'complete') Views.finale.after(app);
     document.querySelectorAll('[data-photo-key]').forEach((img) => {
       Photos.url(img.dataset.photoKey).then((u) => { if (u) img.src = u; }).catch(() => {});
     });

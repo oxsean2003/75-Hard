@@ -491,3 +491,17 @@ body.player-open { overflow: hidden; }
 .bl-why { margin: 8px 0; padding: 0 18px 0 0; line-height: 1.45; font-size: 14px; }
 .bl-why li { margin: 8px 0; }
 .bl-principles summary { font-weight: 800; }
+
+/* finale */
+.fin { display: grid; gap: 4px; }
+.fin-hero .big-h { font-size: 56px; }
+.fin-ba .cmp figure { margin: 0; }
+.fin-ba .cmp img { width: 100%; border-radius: 10px; display: block; background: var(--line); aspect-ratio: 3 / 4; object-fit: cover; }
+.fin-ba figcaption { text-align: center; color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+.fin-delta { color: var(--muted); }
+.fin-heat { display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; margin: 8px 0; }
+.fin-heat i { aspect-ratio: 1; border-radius: 3px; background: var(--line); display: block; }
+.fin-heat i.hl-1 { background: var(--accent); opacity: .3; }
+.fin-heat i.hl-2 { background: var(--accent); opacity: .5; }
+.fin-heat i.hl-3 { background: var(--accent); opacity: .75; }
+.fin-heat i.hl-4 { background: var(--accent); }

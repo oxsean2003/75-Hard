@@ -23,6 +23,7 @@
 <script src="../data/home-blocks.he.js"></script>
 <script src="../js/homeblocks.js"></script>
 <script src="../js/stats.js"></script>
+<script src="../js/finale.js"></script>
 <script src="../data/meals.he.js"></script>
 <script>
 (function () {
@@ -1196,6 +1197,53 @@
     const junk = Store.normalize({ v: 1, run: null, days: {}, homeCustom: { blocks: [{ theme: 'zzz', mins: 10 }, { theme: 'core', mins: 99 }, { theme: 'core', mins: 10, picks: [99, -1, 'x'], locks: [1, true] }] } });
     eq(junk.homeCustom.blocks.length, 1); eq(junk.homeCustom.blocks[0].picks, [0, 0, 0, 0]); eq(junk.homeCustom.blocks[0].locks, [false, true, false, false]);
     eq(D.newState().homeCustom, null);
+  });
+
+  // ---------- finale ----------
+  test('finale: the 75 days add up (workouts, water, reading, times of day), ignoring days outside the run', () => {
+    const st = D.newState(); st.run = { attempt: 1, startDate: '2026-01-01', startedAtMs: 0 };
+    const at = (key, h, m) => { const [y, mo, d] = key.split('-').map(Number); return new Date(y, mo - 1, d, h, m).getTime(); };
+    for (let i = 0; i < 75; i++) {
+      const k = D.addDays('2026-01-01', i), d = D.newDay();
+      d.waterMl = i % 2 ? 3800 : 3000; d.read = true; d.photo = true;
+      d.w1 = { done: true, outdoor: false, min: 45, cat: 'str_up', plan: i % 2 ? 'אימון מותאם: חימום + דחיפה' : 'אימון מותאם: חימום + משיכה', startedAt: at(k, 8, 0) };
+      d.w2 = { done: true, outdoor: i % 2 === 0, min: 50, cat: 'walk', plan: 'הליכה', startedAt: at(k, 18, 0) };
+      d.closed = { at: at(k, 22, 30), ok: true, auto: false, missing: [] };
+      st.days[k] = d;
+    }
+    const outside = D.newDay(); outside.waterMl = 9999; outside.w1 = { done: true, outdoor: true, min: 300 }; st.days['2026-03-30'] = outside;   // day 89: another attempt
+    const f = Finale.summary(st);
+    eq([f.startDate, f.endDate], ['2026-01-01', '2026-03-16']);
+    eq(f.sessions, 150); eq(f.workoutMin, 75 * 95); eq(f.workoutHours, 118.8); eq(f.doubleDays, 75);
+    eq(f.heat.length, 75); eq(f.heatMax, 95); eq(f.longest, 50);
+    eq(f.outdoor, 38); eq(f.outdoorPct, 25);
+    eq(f.waterMl, 37 * 3800 + 38 * 3000); eq(f.waterFull, 37);
+    eq(f.readDays, 75); eq(f.pages, 750); eq(f.photoDays, 75);
+    eq([f.avgEarlyMin, f.avgLateMin], [8 * 60, 18 * 60]);                                  // the earlier and the later session of each day
+    eq(f.manualClose, 75); eq(f.autoClose, 0); eq(f.avgCloseMin, 22 * 60 + 30);
+    eq(f.plansTop[0], { name: 'אימון מותאם', count: 75 });                                // every custom workout counts as one kind
+    eq(f.plansTop[1], { name: 'הליכה', count: 75 });
+    eq([f.previousAttempts, f.previousBestDays], [0, 0]);
+    eq(Finale.summary(D.newState()), null);
+  });
+  test('finale: body change uses the first and last measurement INSIDE the run; attempts show the previous best', () => {
+    const st = D.newState(); st.run = { attempt: 3, startDate: '2026-01-01', startedAtMs: 0 };
+    st.history = [{ attempt: 1, dayNumber: 20 }, { attempt: 2, dayNumber: 7 }];
+    [['2025-12-20', 99, 110], ['2026-01-03', 90, 100], ['2026-02-10', 87.5, 96], ['2026-03-17', 84, 92], ['2026-04-20', 70, 80]]
+      .forEach(([date, weight, waist]) => D.addMeasurement(st, date, weight, waist));
+    const f = Finale.summary(st);
+    eq([f.weight.from, f.weight.to, f.weight.diff], [90, 84, -6]);                          // 12-20 is before, 04-20 is after (03-17 is within the 3-day slack)
+    eq([f.waist.from, f.waist.to, f.waist.diff], [100, 92, -8]);
+    eq([f.attempt, f.previousAttempts, f.previousBestDays], [3, 2, 19]);
+    const none = Finale.summary((() => { const s2 = D.newState(); s2.run = { attempt: 1, startDate: '2026-01-01' }; D.addMeasurement(s2, '2026-02-01', 80, 90); return s2; })());
+    eq([none.weight, none.waist], [null, null]);                                             // one measurement is not a change
+  });
+  test('finale: a day closed after midnight counts as late, and automatic closes are not averaged', () => {
+    const st = D.newState(); st.run = { attempt: 1, startDate: '2026-01-01', startedAtMs: 0 };
+    const mk = (key, h, auto) => { const d = D.newDay(); const [y, m, dd] = key.split('-').map(Number); d.closed = { at: new Date(y, m - 1, dd, h, 0).getTime(), ok: true, auto, missing: [] }; st.days[key] = d; };
+    mk('2026-01-01', 23, false); mk('2026-01-02', 1, false); mk('2026-01-03', 5, true);
+    const f = Finale.summary(st);
+    eq([f.manualClose, f.autoClose], [2, 1]); eq(f.avgCloseMin, 0);                          // (23:00 + 25:00) / 2 = 24:00 = 00:00
   });
 
   // ---------- storage ----------
