@@ -122,7 +122,8 @@
   }
 
   // ---------- the progress video ----------
-  const PER_PHOTO_MS = 450, HOLD_LAST_MS = 1500, VID_W = 720, VID_H = 960, VID_FPS = 30;
+  const SPEEDS = { fast: 450, calm: 1200 };               // ms per photo: the quick flip-book and a calmer one (more time on each picture)
+  const PER_PHOTO_MS = SPEEDS.fast, HOLD_LAST_MS = 1500, VID_W = 720, VID_H = 960, VID_FPS = 30;
   function videoMime() {
     if (!root.MediaRecorder || !root.HTMLCanvasElement || !HTMLCanvasElement.prototype.captureStream) return '';
     return ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
@@ -130,7 +131,9 @@
   }
   const loadImg = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
   // Records the photos into a real video file, in real time (the canvas is drawn on a timer while MediaRecorder watches it).
-  async function renderVideo(items, onProgress, cancelled) {
+  // opts: { perMs, song: AudioBuffer|null }. A song (picked from the phone, never bundled) is mixed into the file only; it is not played aloud.
+  async function renderVideo(items, onProgress, cancelled, opts) {
+    const perMs = (opts && opts.perMs) || PER_PHOTO_MS, song = opts && opts.song;
     const mime = videoMime();
     if (!mime) throw new Error('no MediaRecorder');
     const imgs = await Promise.all(items.map((x) => loadImg(x.url)));
@@ -145,19 +148,32 @@
       ctx.fillText(items[k].label, VID_W / 2, VID_H - 36);
     };
     draw(0);
-    const rec = new MediaRecorder(cv.captureStream(VID_FPS), { mimeType: mime, videoBitsPerSecond: 4000000 });
+    const total = items.length * perMs + HOLD_LAST_MS;
+    const stream = cv.captureStream(VID_FPS);
+    let actx = null, src = null;
+    if (song) {
+      actx = song.ctx; if (actx.state !== 'running') { try { await actx.resume(); } catch (e) { /* the tap that made it should have unlocked it */ } }
+      const dest = actx.createMediaStreamDestination(), gain = actx.createGain();
+      src = actx.createBufferSource(); src.buffer = song.buf; src.loop = true;                // a short song repeats; a long one is cut at the end of the video
+      const now = actx.currentTime, end = now + total / 1000;
+      gain.gain.setValueAtTime(1, now); gain.gain.setValueAtTime(1, Math.max(now, end - 1.5)); gain.gain.linearRampToValueAtTime(0, end);   // fade out over the last 1.5 s
+      src.connect(gain); gain.connect(dest);                                                  // NOT to the speakers
+      dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+    }
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-    const total = items.length * PER_PHOTO_MS + HOLD_LAST_MS;
     return new Promise((resolve, reject) => {
       rec.onerror = () => reject(new Error('record failed'));
       rec.onstop = () => { if (cancelled()) return reject(new Error('cancelled')); resolve({ blob: new Blob(chunks, { type: mime.split(';')[0] }), mime: mime.split(';')[0] }); };
       rec.start(250);
+      if (src) src.start();
       const t0 = performance.now();
       const tick = setInterval(() => {
         const t = performance.now() - t0;
-        if (cancelled() || t >= total) { clearInterval(tick); if (rec.state !== 'inactive') rec.stop(); return; }
-        draw(Math.min(items.length - 1, Math.floor(t / PER_PHOTO_MS)));
+        if (cancelled() || t >= total) { clearInterval(tick); if (src) { try { src.stop(); } catch (e) { /* already stopped */ } }
+          if (rec.state !== 'inactive') rec.stop(); return; }
+        draw(Math.min(items.length - 1, Math.floor(t / perMs)));
         onProgress(Math.min(1, t / total));
       }, 1000 / VID_FPS);
     });
@@ -196,8 +212,11 @@
     const alive = () => app.modalKind === 'slideshow' && ss;
     const ssButtons = (html) => { const b = document.getElementById('ssBtns'); if (b) b.innerHTML = html; };
     const ssDone = () => ssButtons(`<button class="btn" data-act="ssReplay">נגן שוב</button>
-      ${ss.blob ? '<button class="btn primary" data-act="ssSave">שמור בטלפון</button>'
-        : (videoMime() ? '<button class="btn primary" data-act="ssMake">הכן סרטון להורדה</button>' : '')}
+      ${ss.blob ? '<button class="btn primary" data-act="ssSave">שמור בטלפון</button>' : ''}
+      ${videoMime() ? `<button class="btn" data-act="ssSpeed">מהירות: ${ss.speed === 'calm' ? 'רגועה (יותר זמן לכל תמונה)' : 'מהירה'}</button>
+        <label class="btn">${ss.song ? 'שיר: ' + app.esc(ss.song.name) + ' (החלפה)' : 'הוספת שיר מהטלפון'}<input type="file" accept="audio/*" data-change="ssSong" hidden></label>
+        ${ss.song ? '<button class="btn" data-act="ssNoSong">בלי שיר</button>' : ''}
+        <button class="btn ${ss.blob ? '' : 'primary'}" data-act="ssMake">${ss.blob ? 'הכן שוב עם ההגדרות' : 'הכן סרטון להורדה'}</button>` : ''}
       <button class="btn" data-act="closeModal">סגירה</button>`);
     function playOnce(app) {
       const { items } = ss;
@@ -210,7 +229,7 @@
         if (i >= items.length - 1) { clearInterval(timer); ssDone(); return; }      // the last photo stays on screen
         i++;
       };
-      const timer = setInterval(step, PER_PHOTO_MS);
+      const timer = setInterval(step, SPEEDS[ss.speed]);
       step();
     }
     app.act('slideshow', async () => {
@@ -221,17 +240,34 @@
       const items = got.filter((x) => x.url);
       if (items.length < 2) return;
       app.modal(`<h2 id="ssLabel"></h2><img class="full" id="ssImg" alt=""><p class="note-l" id="ssMsg"></p><div class="btns" id="ssBtns"></div>`, 'slideshow');
-      ss = { items, blob: null, mime: '', busy: false };
+      ss = { items, blob: null, mime: '', busy: false, speed: 'fast', song: null };
       playOnce(app);
     });
     app.act('ssReplay', () => { if (alive() && !ss.busy) { document.getElementById('ssMsg').textContent = ''; playOnce(app); } });
+    // speed / song change the video, so a video already made is dropped
+    app.act('ssSpeed', () => { if (!alive() || ss.busy) return; ss.speed = ss.speed === 'calm' ? 'fast' : 'calm'; ss.blob = null; document.getElementById('ssMsg').textContent = ''; playOnce(app); });
+    app.act('ssNoSong', () => { if (!alive() || ss.busy) return; ss.song = null; ss.blob = null; ssDone(); });
+    app.act('ssSong', async (el) => {
+      const f = el.files && el.files[0];
+      if (!alive() || ss.busy || !f) return;
+      const msg = document.getElementById('ssMsg');
+      try {
+        const AC = root.AudioContext || root.webkitAudioContext;
+        const ctx = ss.song ? ss.song.ctx : new AC();
+        const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+        ss.song = { name: f.name.replace(/\.[^.]+$/, '').slice(0, 30), buf, ctx }; ss.blob = null;
+        msg.textContent = `השיר נבחר (${Math.round(buf.duration)} שניות). לחצו "הכן סרטון".`;
+      } catch (e) { msg.textContent = 'אי אפשר לקרוא את הקובץ הזה. נסו שיר אחר (mp3 או m4a).'; }
+      if (alive()) ssDone();
+    });
     app.act('ssMake', async () => {
       if (!alive() || ss.busy) return;
       ss.busy = true;
       const msg = document.getElementById('ssMsg');
       ssButtons('<button class="btn" data-act="closeModal">ביטול</button>');
       try {
-        const out = await renderVideo(ss.items, (f) => { if (alive() && msg) msg.textContent = `מכינים את הסרטון... ${Math.round(f * 100)}% (השאירו את המסך דלוק)`; }, () => !alive());
+        const out = await renderVideo(ss.items, (f) => { if (alive() && msg) msg.textContent = `מכינים את הסרטון... ${Math.round(f * 100)}% (השאירו את המסך דלוק)`; }, () => !alive(),
+          { perMs: SPEEDS[ss.speed], song: ss.song });
         if (!alive()) return;
         ss.blob = out.blob; ss.mime = out.mime; msg.textContent = 'הסרטון מוכן. לחצו "שמור בטלפון".';
       } catch (e) {

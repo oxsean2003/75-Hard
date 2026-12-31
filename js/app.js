@@ -13,7 +13,7 @@
   const App = {
     state: loaded.state,
     loadError: loaded.error,
-    version: '2026-12-30 · t',   // bump on every release (shown in עוד) together with CACHE in sw.js
+    version: '2026-12-31 · u',   // bump on every release (shown in עוד) together with CACHE in sw.js
     tab: 'today',
     fix: false,            // fixing the pending (failed) day before confirming a restart
     offset: 0,             // test hook: shifts the clock (ms)
